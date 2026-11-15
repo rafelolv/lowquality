@@ -114,6 +114,8 @@ export function EmptyState({
             <div className="sample-frame__image">
               <img
                 src={publicAsset('samples/sample-original.png')}
+                srcSet={`${publicAsset('samples/sample-original-300.png')} 300w, ${publicAsset('samples/sample-original.png')} 600w`}
+                sizes="(max-width: 760px) calc(100vw - 80px), (max-width: 900px) 40vw, 227px"
                 alt="Original pixel artwork of a cat watching a neon city at sunset."
                 width={600}
                 height={450}
@@ -133,7 +135,9 @@ export function EmptyState({
           <figure className="sample-frame sample-frame--destroyed">
             <div className="sample-frame__image">
               <img
-                src={publicAsset('samples/sample-destroyed.png')}
+                src={publicAsset('samples/sample-destroyed-600.webp')}
+                srcSet={`${publicAsset('samples/sample-destroyed-300.webp')} 300w, ${publicAsset('samples/sample-destroyed-600.webp')} 600w`}
+                sizes="(max-width: 760px) calc(100vw - 80px), (max-width: 900px) 40vw, 227px"
                 alt="The same pixel artwork after heavy compression, noise, pixelation and glitching."
                 width={600}
                 height={450}

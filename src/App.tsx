@@ -1,5 +1,6 @@
-import { ToolboxPage } from "./toolkit/ToolboxPage";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -83,6 +84,12 @@ import {
   type JobProgress,
 } from "./lib/workerClient";
 import { useFontsReady } from "./hooks/useFontsReady";
+
+const ToolboxPage = lazy(() =>
+  import("./toolkit/ToolboxPage").then((module) => ({
+    default: module.ToolboxPage,
+  })),
+);
 
 const MAX_TEXT_LAYERS = 3;
 const COPY_SUPPORTED = supportsClipboardImages();
@@ -1124,11 +1131,19 @@ export default function App() {
       </div>
 
       {isToolbox && (
-        <ToolboxPage
-          hash={hash}
-          file={toolboxFile}
-          onFileChange={setToolboxFile}
-        />
+        <Suspense
+          fallback={
+            <main id="toolbox" className="container" tabIndex={-1}>
+              <p role="status">Loading Toolbox…</p>
+            </main>
+          }
+        >
+          <ToolboxPage
+            hash={hash}
+            file={toolboxFile}
+            onFileChange={setToolboxFile}
+          />
+        </Suspense>
       )}
       <main hidden={isToolbox}>
         <div className="container">

@@ -2,6 +2,35 @@ import { expect, test } from '@playwright/test';
 import { fixture } from './helpers';
 
 test.describe('empty state and file safety', () => {
+  test('loads Toolbox code only after navigation and supports direct links', async ({
+    page,
+  }) => {
+    const toolboxRequests: string[] = [];
+    page.on('request', (request) => {
+      if (/\/ToolboxPage(?:\.tsx|-)/.test(request.url())) {
+        toolboxRequests.push(request.url());
+      }
+    });
+    await page.goto('/');
+    await expect(page.locator('.empty-upload')).toBeVisible();
+    expect(toolboxRequests).toHaveLength(0);
+
+    await page.evaluate(() => {
+      window.location.hash = '#toolbox/resize';
+    });
+    await expect(page.locator('#toolbox')).toBeVisible();
+    await expect(page.locator('.toolkit-nav [aria-current="page"]')).toHaveText(
+      /Resize/,
+    );
+    expect(toolboxRequests.length).toBeGreaterThan(0);
+
+    await page.reload();
+    await expect(page.locator('.toolkit-nav [aria-current="page"]')).toHaveText(
+      /Resize/,
+    );
+    await expect(page.locator('#toolbox')).toBeFocused();
+  });
+
   test('shows the bundled before/after demo and keeps the controls hidden', async ({
     page,
   }) => {
