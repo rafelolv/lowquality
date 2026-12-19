@@ -1,10 +1,20 @@
-import { Check, Copy, Download, ImageDown, Loader2, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  Eye,
+  ImageDown,
+  Loader2,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import type { ExportFormat, ImageSession } from "../types";
 import { buildDownloadName } from "../lib/files";
 
 interface ExportBarProps {
   session: ImageSession;
   format: ExportFormat;
+  pausedFrame: number | null;
   onFormatChange: (format: ExportFormat) => void;
   onDownload: () => void;
   onCopy: () => void;
@@ -27,6 +37,7 @@ const FORMATS: Array<{ id: ExportFormat; label: string; note: string }> = [
 export function ExportBar({
   session,
   format,
+  pausedFrame,
   onFormatChange,
   onDownload,
   onCopy,
@@ -39,8 +50,16 @@ export function ExportBar({
   disabled,
 }: ExportBarProps) {
   const isGif = session.kind === "gif";
+  const stillFrame = (pausedFrame ?? 0) + 1;
   const filename = buildDownloadName(session, format);
   const busy = exporting;
+  const formatLabel = FORMATS.find((item) => item.id === format)?.label;
+
+  function jumpTo(id: string) {
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
 
   return (
     <section className="panel export-bar" aria-labelledby="export-heading">
@@ -51,11 +70,15 @@ export function ExportBar({
             Export the evidence
           </h2>
           <p>
-            {isGif && format === "gif"
-              ? "Every frame gets the full treatment. Timing and looping survive."
-              : isGif
-                ? "PNG, JPG and WebP export the destroyed first frame."
-                : "The full-resolution disaster, rendered locally."}
+            {isGif && session.frameCount > 1
+              ? format === "gif"
+                ? copySupported
+                  ? `Download keeps the animation. Copy PNG saves frame ${stillFrame}.`
+                  : "Download keeps the full animation."
+                : pausedFrame === null
+                  ? "Saves frame 1. Pause or step through the GIF to pick another."
+                  : `Saves frame ${stillFrame} of ${session.frameCount}. Choose GIF for the full animation.`
+              : "Save at full resolution. Your original stays intact."}
           </p>
         </div>
 
@@ -92,6 +115,22 @@ export function ExportBar({
         <div className="export-bar__actions">
           <button
             type="button"
+            className="button button--ghost editor-jump"
+            onClick={() => jumpTo("image-preview")}
+          >
+            <Eye size={17} aria-hidden="true" />
+            Preview
+          </button>
+          <button
+            type="button"
+            className="button button--ghost editor-jump"
+            onClick={() => jumpTo("image-effects")}
+          >
+            <SlidersHorizontal size={17} aria-hidden="true" />
+            Effects
+          </button>
+          <button
+            type="button"
             className="button button--primary button--download"
             onClick={onDownload}
             disabled={disabled || exporting}
@@ -105,7 +144,7 @@ export function ExportBar({
             <span>
               {exporting && exportAction === "download"
                 ? "COOKING…"
-                : "DOWNLOAD DISASTER."}
+                : `Download ${formatLabel}`}
             </span>
           </button>
 

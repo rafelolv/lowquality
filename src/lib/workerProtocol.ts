@@ -80,6 +80,7 @@ export interface ExportGifRequest extends ProcessingBase {
 }
 
 export interface ExportGifStillRequest extends ProcessingBase {
+  frameIndex: number;
   type: 'export-gif-still';
   format: Exclude<ExportFormat, 'gif'>;
   outputScale: number;

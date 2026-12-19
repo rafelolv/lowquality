@@ -14,7 +14,6 @@ interface EmptyStateProps {
   dragActive: boolean;
   onPickFile: () => void;
   onTrySample: () => void;
-  onDropFile: (file: File) => void;
 }
 
 const formats = ['JPEG', 'PNG', 'WebP', 'AVIF', 'BMP', 'SVG', 'Animated GIF'];
@@ -25,7 +24,6 @@ export function EmptyState({
   dragActive,
   onPickFile,
   onTrySample,
-  onDropFile,
 }: EmptyStateProps) {
   return (
     <div className="empty-studio">
@@ -35,18 +33,17 @@ export function EmptyState({
             <FileWarning size={16} aria-hidden="true" />
             No disaster loaded
           </h2>
-          <span className="status-chip status-chip--demo">Demo ready</span>
+          <span className="status-chip status-chip--demo">Local only</span>
         </div>
 
         <div className="empty-hero__body">
           <p className="eyebrow">Step 1: choose a victim</p>
           <h3 className="empty-hero__title">
-            Feed it something
-            <span className="text-yellow"> beautiful.</span>
+            Pick an image
+            <span className="text-yellow"> or GIF.</span>
           </h3>
           <p className="empty-hero__lede">
-            We will handle the terrible part. Drop a photo or animated GIF, push the
-            badness slider, and download the evidence.
+            Adjust the damage, compare with the original, then download a copy.
           </p>
 
           <button
@@ -54,13 +51,6 @@ export function EmptyState({
             className={`empty-upload${dragActive ? ' empty-upload--active' : ''}`}
             onClick={onPickFile}
             disabled={loading}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              const file = event.dataTransfer.files[0];
-              if (file) onDropFile(file);
-            }}
           >
             <span className="empty-upload__icon" aria-hidden="true">
               {loading ? (
@@ -70,12 +60,25 @@ export function EmptyState({
               )}
             </span>
             <span className="empty-upload__main">
-              {loading ? loadingLabel : 'Drop it. Click it. Regret it.'}
+              {loading
+                ? loadingLabel
+                : dragActive
+                  ? 'Drop to open'
+                  : 'Choose a file'}
             </span>
             <span className="empty-upload__sub">
-              {loading
-                ? 'Processing stays right here in your browser.'
-                : 'JPG, PNG, WebP, AVIF, BMP, SVG or animated GIF'}
+              {loading ? (
+                'Processing stays right here in your browser.'
+              ) : (
+                <>
+                  <span className="empty-upload__desktop">
+                    or drop an image here · Ctrl / ⌘ + V to paste
+                  </span>
+                  <span className="empty-upload__touch">
+                    Tap to browse photos and files
+                  </span>
+                </>
+              )}
             </span>
           </button>
 
@@ -151,8 +154,7 @@ export function EmptyState({
           </figure>
         </div>
         <p className="sample-demo__foot">
-          Original sample artwork, bundled locally and licensed with this project. No
-          stock-photo mystery.
+          Try the sample to experiment with the slider. Your own files stay on your device.
         </p>
       </section>
     </div>

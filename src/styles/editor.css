@@ -329,7 +329,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  color: #7e6797;
+  color: var(--muted);
 }
 
 .quality-tick__mark {
@@ -340,8 +340,7 @@
 
 .quality-tick__label {
   margin-top: 3px;
-  font-family: var(--font-pixel);
-  font-size: 5px;
+  font: 600 clamp(10px, 2.6vw, 12px) var(--font-body);
   line-height: 1.5;
   white-space: nowrap;
   transform: translateX(-50%);
@@ -1055,8 +1054,8 @@
 
 .empty-upload__sub {
   margin-top: 7px;
-  color: var(--muted-2);
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -1192,8 +1191,8 @@
 
 .sample-demo__foot {
   padding: 0 13px 13px;
-  color: var(--muted-2);
-  font-size: 9px;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 

@@ -15,6 +15,25 @@ import {
   waitForPreview,
 } from "./helpers";
 
+test("a completed text export leaves the editor ready for more changes", async ({
+  page,
+}) => {
+  await loadSample(page);
+  await setQuality(page, 0);
+  const revision = await getPreviewRevision(page);
+  await page.getByRole("switch", { name: "Enable text overlay" }).click();
+  await waitForPreview(page, revision);
+  await expect(page.locator(".quality-panel__descriptor")).toHaveText("Custom edits");
+  const withText = await canvasSignature(page, "result-canvas");
+  const downloading = page.waitForEvent("download");
+  await page.getByTestId("download-disaster").click();
+  await downloading;
+  await setQuality(page, 75);
+  expect(await canvasSignature(page, "result-canvas")).not.toBe(withText);
+  await setQuality(page, 0);
+  expect(await canvasSignature(page, "result-canvas")).toBe(withText);
+});
+
 test("duplicates independent text layers and exports the latest text immediately", async ({
   page,
 }, testInfo) => {

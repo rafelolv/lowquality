@@ -8,6 +8,8 @@ import { parseGIF } from "gifuct-js";
 import type { ParsedGif } from "gifuct-js";
 import { GIFEncoder } from "gifenc";
 import {
+  GIF_PREVIEW_MAX_DIMENSION,
+  GIF_PREVIEW_PIXEL_BUDGET,
   MAX_GIF_DIMENSION,
   MAX_GIF_FRAMES,
   MAX_GIF_TOTAL_PIXELS,
@@ -440,6 +442,13 @@ async function handleDecodeGif(request: DecodeGifRequest): Promise<void> {
   );
   const loopCount = extractGifLoopCount(parsed);
   const decodedFrames: GifFrameSource[] = [];
+  // Transfer the composited originals once, bounded by the preview budget.
+  const originalFrames: ImageBitmap[] = [];
+  const previewScale = Math.min(
+    1,
+    GIF_PREVIEW_MAX_DIMENSION / Math.max(width, height),
+    Math.sqrt(GIF_PREVIEW_PIXEL_BUDGET / (width * height * imageFrameCount)),
+  );
   const delays: number[] = [];
   let frameIndex = 0;
 
@@ -468,6 +477,12 @@ async function handleDecodeGif(request: DecodeGifRequest): Promise<void> {
             });
 
       decodedFrames.push({ bitmap, delay: frame.delay });
+      originalFrames.push(
+        await createImageBitmap(bitmap, {
+          resizeWidth: Math.max(1, Math.round(width * previewScale)),
+          resizeHeight: Math.max(1, Math.round(height * previewScale)),
+        }),
+      );
       delays.push(frame.delay);
       frameIndex += 1;
       postProgress(
@@ -480,6 +495,7 @@ async function handleDecodeGif(request: DecodeGifRequest): Promise<void> {
     }
   } catch (error) {
     for (const frame of decodedFrames) frame.bitmap.close();
+    for (const frame of originalFrames) frame.close();
     throw error;
   }
 
@@ -489,10 +505,12 @@ async function handleDecodeGif(request: DecodeGifRequest): Promise<void> {
 
   if (cancelledJobs.has(request.jobId)) {
     for (const frame of decodedFrames) frame.bitmap.close();
+    for (const frame of originalFrames) frame.close();
     throw new JobCancelledError();
   }
   const durationMs = delays.reduce((total, delay) => total + delay, 0);
   const meta: GifDecodeMeta = {
+    originalFrames,
     sourceWidth,
     sourceHeight,
     width,
@@ -519,7 +537,7 @@ async function handleDecodeGif(request: DecodeGifRequest): Promise<void> {
   };
 
   postProgress(request.jobId, 100, "GIF ready");
-  post({ type: "ready-gif", jobId: request.jobId, meta });
+  post({ type: "ready-gif", jobId: request.jobId, meta }, originalFrames);
 }
 
 function requireStaticSource(): StaticSource {
@@ -738,21 +756,21 @@ async function handleGifStillExport(
 ): Promise<void> {
   const source = requireGifSource();
   const overlay = getOverlay(request.overlayId);
-  const firstFrame = source.frames[0];
-  if (!firstFrame)
+  const frame = source.frames[request.frameIndex];
+  if (!frame)
     throw new Error("This GIF does not contain a displayable frame.");
   const scale = Math.min(1, Math.max(0.05, request.outputScale));
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
   const hooks = makeHooks(request.jobId, { reportStages: true });
   const canvas = await degradeImage(
-    firstFrame.bitmap,
+    frame.bitmap,
     width,
     height,
     overlay?.canvas ?? null,
     request.settings,
     request.enabled,
-    seedFor(request.settings, 0),
+    seedFor(request.settings, request.frameIndex),
     hooks,
   );
   postProgress(request.jobId, 96, "Writing still frame");

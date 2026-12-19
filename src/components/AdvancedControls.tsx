@@ -194,6 +194,9 @@ export function AdvancedControls({
             {CONTROLS.map((control) => {
               const value = settings[control.setting];
               const isOn = enabled[control.effect];
+              const needsJpeg =
+                control.effect === "compressionLoops" &&
+                (!enabled.jpeg || settings.jpegQuality === 100);
               const overridden = Object.prototype.hasOwnProperty.call(
                 overrides,
                 control.setting,
@@ -219,12 +222,15 @@ export function AdvancedControls({
                     min={control.min}
                     max={control.max}
                     step={control.step}
-                    disabled={!isOn}
+                    disabled={!isOn || needsJpeg}
                     overridden={overridden}
                     hint={
-                      control.effect === "jpeg" || control.effect === "pixelate"
-                        ? control.hint
-                        : undefined
+                      needsJpeg
+                        ? "Enable JPEG Quality and set it below 100% to repeat compression."
+                        : control.effect === "jpeg" ||
+                            control.effect === "pixelate"
+                          ? control.hint
+                          : undefined
                     }
                     format={control.format}
                     onChange={(next) => onOverride(control.setting, next)}

@@ -70,6 +70,21 @@ test.describe('empty state and file safety', () => {
     await expect(page.locator('.empty-upload')).toBeInViewport({ ratio: 1 });
   });
 
+  test('clears the drop highlight even when a file is rejected', async ({ page }) => {
+    await page.goto('/');
+    const upload = page.locator('.empty-upload');
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['text'], 'notes.txt', { type: 'text/plain' }));
+      return transfer;
+    });
+    await upload.dispatchEvent('dragenter', { dataTransfer });
+    await expect(upload).toHaveText(/Drop to open/);
+    await upload.dispatchEvent('drop', { dataTransfer });
+    await expect(page.getByRole('alert')).toContainText('does not look like an image');
+    await expect(upload).toHaveText(/Choose a file/);
+  });
+
   test('can open the picker from the keyboard', async ({ page }) => {
     await page.goto('/');
     const upload = page.locator('.empty-upload');

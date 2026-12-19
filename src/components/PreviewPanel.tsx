@@ -7,6 +7,8 @@ import {
   Minus,
   Pause,
   Play,
+  StepBack,
+  StepForward,
   Plus,
 } from "lucide-react";
 import {
@@ -37,6 +39,7 @@ interface PreviewPanelProps {
   stage: string;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
+  onPausedFrameChange: (frame: number | null) => void;
   textEnabled: boolean;
   textLayers: TextLayer[];
   textRects: Array<{ id: string; rect: NormalizedRect }>;
@@ -44,7 +47,6 @@ interface PreviewPanelProps {
   onSelectText: (id: string) => void;
   onMoveText: (id: string, x: number, y: number) => void;
   dragActive: boolean;
-  onDropFile: (file: File) => void;
 }
 
 interface DragState {
@@ -65,6 +67,7 @@ export function PreviewPanel({
   stage,
   viewMode,
   onViewModeChange,
+  onPausedFrameChange,
   textEnabled,
   textLayers,
   textRects,
@@ -72,7 +75,6 @@ export function PreviewPanel({
   onSelectText,
   onMoveText,
   dragActive,
-  onDropFile,
 }: PreviewPanelProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -87,7 +89,6 @@ export function PreviewPanel({
   const [split, setSplit] = useState(50);
   const [playing, setPlaying] = useState(!reducedMotion);
   const [frameIndex, setFrameIndex] = useState(0);
-  const [originalReplayKey, setOriginalReplayKey] = useState(0);
 
   const frames = preview?.frames ?? [];
   const frameCount = frames.length;
@@ -105,36 +106,39 @@ export function PreviewPanel({
   }, [session.sessionId]);
 
   useEffect(() => {
-    if (reducedMotion) setPlaying(false);
-  }, [reducedMotion]);
+    setPlaying(!reducedMotion);
+  }, [session.sessionId, reducedMotion]);
 
+  const pausedFrame = !playing && frameCount > 1 ? safeFrameIndex : null;
+  useEffect(() => {
+    onPausedFrameChange(pausedFrame);
+  }, [pausedFrame, onPausedFrameChange]);
+
+  function stepFrame(direction: number) {
+    setPlaying(false);
+    completedLoopsRef.current = 0;
+    setFrameIndex((safeFrameIndex + direction + frameCount) % frameCount);
+  }
+
+  // Both canvases follow one clock. Preserve the selected frame on edits.
   useEffect(() => {
     completedLoopsRef.current = 0;
-    setFrameIndex(0);
   }, [preview]);
 
-  // The native <img> GIF runs on its own clock. Restart both timelines when
-  // comparison starts or a new destroyed preview replaces the frames, so the
-  // two sides do not drift into different moments of the animation.
-  useEffect(() => {
-    if (!isGif || viewMode !== "compare") return;
-    completedLoopsRef.current = 0;
-    setFrameIndex(0);
-    setOriginalReplayKey((key) => key + 1);
-  }, [isGif, preview, session.sessionId, viewMode]);
+  const originalFrame =
+    session.kind === "static"
+      ? session.originalBitmap
+      : session.originalFrames[safeFrameIndex];
 
-  // Draw the untouched source on its own canvas.
   useEffect(() => {
-    if (session.kind !== "static") return;
     const canvas = originalCanvasRef.current;
-    if (!canvas) return;
-    canvas.width = session.width;
-    canvas.height = session.height;
+    if (!canvas || !originalFrame || (isGif && !originalVisible)) return;
+    canvas.width = originalFrame.width;
+    canvas.height = originalFrame.height;
     const context = canvas.getContext("2d");
     if (!context) return;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(session.originalBitmap, 0, 0);
-  }, [session]);
+    context.drawImage(originalFrame, 0, 0);
+  }, [originalFrame, originalVisible, isGif]);
 
   // Draw whichever degraded frame should currently be visible.
   useEffect(() => {
@@ -155,7 +159,7 @@ export function PreviewPanel({
 
   // Animated preview playback follows each frame's own delay.
   useEffect(() => {
-    if (!isGif || frameCount < 2 || !playing || viewMode === "original") return;
+    if (!isGif || frameCount < 2 || !playing) return;
     const delay = Math.max(20, frames[safeFrameIndex]?.delay ?? 100);
     const timer = window.setTimeout(() => {
       if (safeFrameIndex === frameCount - 1) {
@@ -172,7 +176,7 @@ export function PreviewPanel({
       setFrameIndex((index) => (index + 1) % frameCount);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [isGif, frameCount, frames, playing, safeFrameIndex, session, viewMode]);
+  }, [isGif, frameCount, frames, playing, safeFrameIndex, session]);
 
   const padding = 28;
   const availableWidth = Math.max(1, size.width - padding * 2);
@@ -254,15 +258,6 @@ export function PreviewPanel({
       aria-labelledby="preview-heading"
       data-preview-revision={preview?.revision ?? "none"}
       data-preview-busy={busy ? "true" : "false"}
-      onDragOver={(event) => {
-        event.preventDefault();
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const file = event.dataTransfer.files[0];
-        if (file) onDropFile(file);
-      }}
     >
       <div className="preview-panel__top">
         <div className="preview-panel__file">
@@ -314,7 +309,13 @@ export function PreviewPanel({
             type="button"
             className={`view-tab${viewMode === "compare" ? " view-tab--active" : ""}`}
             aria-pressed={viewMode === "compare"}
-            onClick={() => onViewModeChange("compare")}
+            onClick={() => {
+              if (isGif && playing && viewMode !== "compare") {
+                completedLoopsRef.current = 0;
+                setFrameIndex(0);
+              }
+              onViewModeChange("compare");
+            }}
           >
             <Columns2 size={14} aria-hidden="true" />
             Compare
@@ -347,30 +348,13 @@ export function PreviewPanel({
               }`}
               aria-hidden={!originalVisible}
             >
-              {session.kind === "static" ? (
-                <canvas
-                  ref={originalCanvasRef}
-                  className="preview-canvas"
-                  data-testid="original-canvas"
-                  role="img"
-                  aria-label="Original image"
-                />
-              ) : (
-                <img
-                  key={`${session.sessionId}-${originalReplayKey}`}
-                  src={session.originalUrl}
-                  alt="Original animated GIF"
-                  className="preview-canvas preview-canvas--img"
-                  draggable={false}
-                  data-testid="original-gif"
-                  data-replay={originalReplayKey}
-                  onLoad={() => {
-                    if (viewMode !== "compare") return;
-                    completedLoopsRef.current = 0;
-                    setFrameIndex(0);
-                  }}
-                />
-              )}
+              <canvas
+                ref={originalCanvasRef}
+                className="preview-canvas"
+                data-testid={isGif ? "original-gif" : "original-canvas"}
+                role="img"
+                aria-label={isGif ? "Original animated GIF" : "Original image"}
+              />
             </div>
 
             <div
@@ -561,8 +545,16 @@ export function PreviewPanel({
           </label>
         )}
 
-        {isGif && resultVisible && preview && frameCount >= 2 && (
-          <div className="playback-control">
+        {isGif && preview && frameCount >= 2 && (
+          <div className="playback-control" role="group" aria-label="Animation playback">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Previous frame"
+              onClick={() => stepFrame(-1)}
+            >
+              <StepBack size={15} aria-hidden="true" />
+            </button>
             <button
               type="button"
               className="icon-button"
@@ -582,9 +574,15 @@ export function PreviewPanel({
                 <Play size={14} aria-hidden="true" />
               )}
             </button>
-            <span>
-              {frameCount > 0 ? `${safeFrameIndex + 1}/${frameCount}` : "—"}
-            </span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Next frame"
+              onClick={() => stepFrame(1)}
+            >
+              <StepForward size={15} aria-hidden="true" />
+            </button>
+            <span>{safeFrameIndex + 1}/{frameCount}</span>
             <span className="playback-control__mode">
               {reducedMotion && !playing
                 ? "Motion paused"

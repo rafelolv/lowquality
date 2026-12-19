@@ -142,7 +142,7 @@ export interface GifSession extends ImageFileMeta {
   delays: number[];
   loopCount: number;
   wasScaled: boolean;
-  originalUrl: string;
+  originalFrames: ImageBitmap[];
   sessionId: string;
 }
 
@@ -195,6 +195,7 @@ export interface OverlayBuffer {
 }
 
 export interface GifDecodeMeta {
+  originalFrames: ImageBitmap[];
   sourceWidth: number;
   sourceHeight: number;
   width: number;

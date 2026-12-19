@@ -56,8 +56,11 @@ test("JPEG generations accumulate visible damage without shifting alpha or dimen
   const original = await canvasSignature(page, "result-canvas");
   await page.getByRole("button", { name: "Open the knobs" }).click();
 
+  await expect(page.locator("#effect-compressionLoops")).toBeDisabled();
+  await expect(page.locator("#effect-compressionLoops-hint")).toContainText("below 100%");
   previous = await getPreviewRevision(page);
   await page.locator("#effect-jpeg").fill("18");
+  await expect(page.locator("#effect-compressionLoops")).toBeEnabled();
   await waitForPreview(page, previous);
   const single = await canvasSignature(page, "result-canvas");
   expect(single).not.toBe(original);

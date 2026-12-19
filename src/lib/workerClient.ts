@@ -97,6 +97,7 @@ export interface ExportGifPayload {
 }
 
 export interface ExportGifStillPayload {
+  frameIndex: number;
   overlayId: string;
   settings: DegradationSettings;
   enabled: EnabledEffects;

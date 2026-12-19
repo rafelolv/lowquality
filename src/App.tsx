@@ -51,6 +51,8 @@ import {
   resolveSettings,
 } from "./lib/presets";
 import {
+  GIF_PREVIEW_MAX_DIMENSION,
+  GIF_PREVIEW_PIXEL_BUDGET,
   MAX_GIF_FILE_BYTES,
   MAX_GIF_FRAMES,
   requiredGifLoadScale,
@@ -109,7 +111,7 @@ function disposeSession(session: ImageSession | null): void {
   if (session.kind === "static") {
     session.originalBitmap.close();
   } else {
-    URL.revokeObjectURL(session.originalUrl);
+    for (const frame of session.originalFrames) frame.close();
   }
 }
 
@@ -161,7 +163,7 @@ export default function App() {
   const loadTokenRef = useRef(0);
   const exportTokenRef = useRef(0);
   const dragDepthRef = useRef(0);
-  const overlayRevisionRef = useRef(0);
+  const overlayTimerRef = useRef<number | null>(null);
   const noticeIdRef = useRef(0);
   const handleFileRef = useRef<(file: File) => void>(() => {});
 
@@ -192,6 +194,7 @@ export default function App() {
   const [overlayId, setOverlayId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("result");
 
+  const [pausedFrame, setPausedFrame] = useState<number | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("png");
   const [exporting, setExporting] = useState(false);
   const [exportAction, setExportAction] = useState<"download" | "copy" | null>(
@@ -261,6 +264,9 @@ export default function App() {
   }, [support.supported]);
 
   useEffect(() => {
+    if (sessionRef.current && !session) {
+      document.querySelector<HTMLButtonElement>(".empty-upload")?.focus();
+    }
     sessionRef.current = session;
   }, [session]);
 
@@ -288,52 +294,66 @@ export default function App() {
     setOverlayId(null);
     setViewMode("result");
     if (session) {
+      setPausedFrame(null);
       setExportFormat(session.kind === "gif" ? "gif" : "png");
       // The landing content collapses after upload. Re-anchor the workspace so
       // the old upload-button scroll position does not hide the new preview.
+      const studio = document.getElementById("image-preview");
       const target = window.matchMedia("(max-width: 1024px)").matches
-        ? document.querySelector<HTMLElement>(".editor-studio")
+        ? studio
         : document.getElementById("editor");
       target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "start", behavior: "instant" });
+      studio?.scrollIntoView({
+        block: "start",
+        behavior: "instant",
+      });
     }
     // replacePreview is stable; session identity is intentionally the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.sessionId]);
 
-  // Text is rasterised on the main thread and sent to the worker before previews.
+  // Show the result of an edit without interrupting a split comparison.
   useEffect(() => {
-    if (!session || !fontsReady || !workerRef.current) {
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled || !workerRef.current) return;
-      overlayRevisionRef.current += 1;
-      const revision = `overlay-${session.sessionId}-${overlayRevisionRef.current}`;
+    setViewMode((mode) => (mode === "original" ? "result" : mode));
+  }, [settings, enabled, textEnabled, textLayers]);
+
+  // Export and preview must reference the same worker overlay. Sending a
+  // separate export revision evicts the one needed by later slider changes.
+  const syncOverlay = useCallback(() => {
+    const client = workerRef.current;
+    if (!session || !client) throw new Error("No image is loaded.");
+    const overlay = renderTextOverlay(
+      textLayers,
+      textEnabled,
+      session.width,
+      session.height,
+      sessionId("overlay"),
+    );
+    client.setOverlay(overlay);
+    const revision = overlay?.revision ?? "none";
+    setOverlayId(revision);
+    return revision;
+  }, [session, textEnabled, textLayers]);
+
+  useEffect(() => {
+    if (!session || !fontsReady || !workerReady) return;
+    overlayTimerRef.current = window.setTimeout(() => {
+      overlayTimerRef.current = null;
       try {
-        const overlay = renderTextOverlay(
-          textEnabled ? textLayers : [],
-          textEnabled,
-          session.width,
-          session.height,
-          revision,
-        );
-        workerRef.current.setOverlay(overlay);
-        if (!cancelled) setOverlayId(overlay ? overlay.revision : "none");
+        syncOverlay();
       } catch (error) {
-        if (!cancelled) {
-          pushNotice("error", `Text overlay failed: ${errorMessage(error)}`);
-          setOverlayId("none");
-        }
+        pushNotice("error", `Text overlay failed: ${errorMessage(error)}`);
+        setOverlayId(null);
       }
     }, 90);
 
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (overlayTimerRef.current !== null) {
+        window.clearTimeout(overlayTimerRef.current);
+        overlayTimerRef.current = null;
+      }
     };
-  }, [session, textEnabled, textLayers, fontsReady, pushNotice]);
+  }, [session, fontsReady, workerReady, syncOverlay, pushNotice]);
 
   // Debounced preview pipeline. A new settings value supersedes the old preview.
   useEffect(() => {
@@ -407,8 +427,8 @@ export default function App() {
             overlayId,
             settings,
             enabled,
-            maxDimension: 900,
-            pixelBudget: 14_000_000,
+            maxDimension: GIF_PREVIEW_MAX_DIMENSION,
+            pixelBudget: GIF_PREVIEW_PIXEL_BUDGET,
           },
           onProgress,
         );
@@ -569,7 +589,10 @@ export default function App() {
         });
         loadJobRef.current = job;
         const meta = await job.promise;
-        if (token !== loadTokenRef.current) return;
+        if (token !== loadTokenRef.current) {
+          for (const frame of meta.originalFrames) frame.close();
+          return;
+        }
 
         const next: GifSession = {
           kind: "gif",
@@ -587,7 +610,7 @@ export default function App() {
           delays: meta.delays,
           loopCount: meta.loopCount,
           wasScaled: meta.wasScaled,
-          originalUrl: URL.createObjectURL(file),
+          originalFrames: meta.originalFrames,
         };
         setOverlayId(null);
         setSession(next);
@@ -946,17 +969,13 @@ export default function App() {
       };
 
       try {
-        // Capture current editable text synchronously. The debounced preview may
-        // still contain the previous text when Download is clicked immediately.
-        const overlay = renderTextOverlay(
-          textLayers,
-          textEnabled,
-          session.width,
-          session.height,
-          sessionId("export-overlay"),
-        );
-        client.setOverlay(overlay);
-        const exportOverlayId = overlay?.revision ?? "none";
+        // Flush any edit made immediately before the download.
+        let exportOverlayId = overlayId;
+        if (overlayTimerRef.current !== null) {
+          exportOverlayId = syncOverlay();
+          window.clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = null;
+        }
         let job: JobHandle<Blob>;
         if (session.kind === "static") {
           if (format === "gif") return;
@@ -982,6 +1001,7 @@ export default function App() {
         } else {
           job = client.exportGifStill(
             {
+              frameIndex: pausedFrame ?? 0,
               overlayId: exportOverlayId,
               settings,
               enabled,
@@ -1028,13 +1048,13 @@ export default function App() {
     [
       enabled,
       exportFormat,
+      pausedFrame,
       exporting,
       overlayId,
       pushNotice,
       session,
       settings,
-      textEnabled,
-      textLayers,
+      syncOverlay,
     ],
   );
 
@@ -1088,8 +1108,7 @@ export default function App() {
   };
 
   const handleDrop = (event: DragEvent<HTMLElement>) => {
-    if (!event.dataTransfer.files.length) return;
-    event.preventDefault();
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
     dragDepthRef.current = 0;
     setDragActive(false);
     const file = event.dataTransfer.files[0];
@@ -1243,10 +1262,10 @@ export default function App() {
                       onTrySample={() => void handleTrySample()}
                       onReset={handleReset}
                       onResetEdits={handleResetEdits}
-                      onDropFile={(file) => void handleFile(file)}
                     />
                   </div>
                   <div
+                    id="image-preview"
                     className="editor-studio"
                     tabIndex={-1}
                     role="region"
@@ -1260,6 +1279,7 @@ export default function App() {
                       stage={previewStage}
                       viewMode={viewMode}
                       onViewModeChange={setViewMode}
+                      onPausedFrameChange={setPausedFrame}
                       textEnabled={textEnabled}
                       textLayers={textLayers}
                       textRects={textRects}
@@ -1267,19 +1287,24 @@ export default function App() {
                       onSelectText={setSelectedTextId}
                       onMoveText={handleMoveText}
                       dragActive={dragActive}
-                      onDropFile={(file) => {
-                        void handleFile(file);
-                      }}
                     />
                     <QualitySlider
                       compact
                       value={quality}
+                      hasEdits={
+                        Object.keys(overrides).length > 0 ||
+                        (textEnabled &&
+                          textLayers.some(
+                            (layer) => layer.visible && layer.text.length > 0,
+                          ))
+                      }
                       onChange={setQuality}
                       disabled={editorBusy}
                     />
                     <ExportBar
                       session={session}
                       format={exportFormat}
+                      pausedFrame={pausedFrame}
                       onFormatChange={setExportFormat}
                       onDownload={() => void runExport("download")}
                       onCopy={() => void runExport("copy")}
@@ -1297,7 +1322,11 @@ export default function App() {
                       }
                     />
                   </div>
-                  <div className="editor-controls">
+                  <div
+                    className="editor-controls"
+                    id="image-effects"
+                    tabIndex={-1}
+                  >
                     <PresetGrid
                       activePreset={presetId}
                       onSelect={handlePresetSelect}
@@ -1332,7 +1361,6 @@ export default function App() {
                     dragActive={dragActive}
                     onPickFile={openFilePicker}
                     onTrySample={() => void handleTrySample()}
-                    onDropFile={(file) => void handleFile(file)}
                   />
                 </div>
               )}

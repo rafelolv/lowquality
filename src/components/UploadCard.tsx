@@ -20,7 +20,6 @@ interface UploadCardProps {
   onTrySample: () => void;
   onReset: () => void;
   onResetEdits: () => void;
-  onDropFile: (file: File) => void;
 }
 
 export function UploadCard({
@@ -32,7 +31,6 @@ export function UploadCard({
   onTrySample,
   onReset,
   onResetEdits,
-  onDropFile,
 }: UploadCardProps) {
   return (
     <section className="panel upload-card" aria-labelledby="source-heading">
@@ -130,13 +128,6 @@ export function UploadCard({
                 event.preventDefault();
                 onPickFile();
               }
-            }}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              const file = event.dataTransfer.files[0];
-              if (file) onDropFile(file);
             }}
           >
             <span className="dropzone__icon" aria-hidden="true">

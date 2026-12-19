@@ -119,6 +119,17 @@ test.describe('static image workflow', () => {
     await expect(page.locator('.text-box')).toHaveAttribute('aria-label', /TOTALLY CURSED/);
   });
 
+  test('editing reveals the result and preserves split comparison', async ({ page }) => {
+    await loadSample(page);
+    const tabs = page.locator('.view-tabs');
+    await tabs.getByRole('button', { name: 'Original' }).click();
+    await setQuality(page, 72);
+    await expect(tabs.locator('[aria-pressed=true]')).toHaveText('Destroyed');
+    await tabs.getByRole('button', { name: 'Compare' }).click();
+    await setQuality(page, 35);
+    await expect(tabs.locator('[aria-pressed=true]')).toHaveText('Compare');
+  });
+
   test('compare, original and zoom controls behave', async ({ page }) => {
     await loadSample(page);
 
@@ -186,6 +197,9 @@ test.describe('static image workflow', () => {
 
     for (const item of expectations) {
       await page.getByTestId(`format-${item.id}`).click();
+      await expect(page.getByTestId('download-disaster')).toHaveText(
+        new RegExp(`Download ${item.ext}`, 'i'),
+      );
       const downloadPromise = page.waitForEvent('download');
       await page.getByTestId('download-disaster').click();
       const download = await downloadPromise;

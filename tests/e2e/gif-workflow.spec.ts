@@ -5,7 +5,7 @@ import { decompressFrames, parseGIF } from 'gifuct-js';
 const { GIFEncoder } = createRequire(import.meta.url)(
   'gifenc',
 ) as typeof import('gifenc');
-import { uploadFixture, waitForPreview } from './helpers';
+import { canvasSignature, horizontalOverflow, setQuality, uploadFixture, waitForPreview } from './helpers';
 
 function arrayBufferOf(bytes: Buffer): ArrayBuffer {
   return bytes.buffer.slice(
@@ -55,22 +55,63 @@ test.describe('animated GIF workflow', () => {
     const playback = page.locator('.playback-control');
     await expect(playback).toContainText(/[4-6]\/6/);
 
-    const original = page.getByTestId('original-gif');
-    const replayBefore = Number(await original.getAttribute('data-replay'));
-
-    await page
-      .locator('.view-tabs')
-      .getByRole('button', { name: 'Compare' })
-      .click();
-
-    // The native GIF is remounted so it starts from frame one again.
-    await expect(original).toHaveAttribute(
-      'data-replay',
-      String(replayBefore + 1),
-    );
-    // The destroyed timeline restarts with it instead of keeping its old phase.
+    await page.getByRole('button', { name: 'Compare' }).click();
     await expect(playback).toContainText(/[1-3]\/6/);
     await expect(playback).toContainText(/[4-6]\/6/, { timeout: 2_000 });
+    await page.getByRole('button', { name: 'Pause animation' }).click();
+
+    const counter = playback.locator('span').first();
+    const paused = await counter.innerText();
+    const original = await canvasSignature(page, 'original-gif');
+    await setQuality(page, 0);
+    await expect(counter).toHaveText(paused);
+    expect(await canvasSignature(page, 'original-gif')).toBe(original);
+    expect(await canvasSignature(page, 'result-canvas')).toBe(original);
+
+    await page.locator('.view-tabs').getByRole('button', { name: 'Original' }).click();
+    await page.getByRole('button', { name: 'Play animation' }).click();
+    await expect.poll(() => canvasSignature(page, 'original-gif')).not.toBe(original);
+  });
+
+  test('steps through GIF frames and saves the paused preview on a phone', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await uploadFixture(page, 'dance.gif');
+    await waitForPreview(page);
+    const playback = page.locator('.playback-control');
+    const next = page.getByRole('button', { name: 'Next frame' });
+    await expect(playback).toContainText('1/6');
+    await page.getByRole('button', { name: 'Previous frame' }).click();
+    await expect(playback).toContainText('6/6');
+    await next.click();
+    await next.click();
+    await expect(playback).toContainText('2/6');
+    await setQuality(page, 70);
+    await page.getByTestId('format-png').click();
+    await expect(page.locator('.export-bar__copy')).toContainText('frame 2 of 6');
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('download-disaster').click();
+    const file = testInfo.outputPath('frame-2.png');
+    await (await downloading).saveAs(file);
+    const matches = await page.getByTestId('result-canvas').evaluate(
+      async (element, png) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + png;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext('2d')!.drawImage(image, 0, 0);
+        return canvas.toDataURL() === (element as HTMLCanvasElement).toDataURL();
+      },
+      readFileSync(file).toString('base64'),
+    );
+    expect(matches).toBe(true);
   });
 
   test('exports 10ms frames at the 100ms browser playback speed', async ({

@@ -22,7 +22,7 @@ The interface is a deliberately unsubtle retro 8-bit console: dark purple checke
 - **Six presets:** Original, Slightly Cursed, Crunchy JPEG, Pixel Disaster, Deep Fried, and Absolute Garbage.
 - **Ten advanced controls**, each individually toggleable. Manual values survive slider changes; choosing a preset starts a fresh automatic curve.
 - **Reset edits** restores the original pixels and removes added text while keeping the loaded file. Clear removes the file entirely.
-- **Live preview** with original/result/compare modes, playback for GIFs, fit-to-window zoom, and a draggable text box.
+- **Live preview** with original/result/compare modes, frame-by-frame GIF controls, fit-to-window zoom, and a draggable text box.
 - **Exports:** PNG, JPG, WebP, and animated GIF. Copying a destroyed PNG to the clipboard is supported where the browser allows it.
 - **LowQuality Toolbox:** a separate, local-only workspace at `#toolbox` with nine practical tools: Convert, Compress, Resize & Crop, Batch, Metadata, Favicon, Redact, GIF Kit, and Video to GIF. Each has its own hash route, and stills stay loaded while switching tools.
 - **Video to GIF:** trim an MP4, WEBM, M4V or MOV clip, pick a frame rate, width, palette, speed, loop and direction, then capture and encode it in a local worker. AVI, WMV and MPEG are explained in the UI instead of being uploaded to a server that does not exist.
@@ -105,6 +105,8 @@ The Playwright suite covers JPEG/WebP input decoding, PNG alpha through degradat
 - Video inputs: MP4, WEBM, M4V and MOV, decoded by the browser. AVI, WMV and MPEG are rejected with a clear explanation because browsers do not decode them. Videos are capped at **250 MB**; GIF clips are capped at **60 seconds**, **240 frames**, **800 px** per side, and **24 million decoded frame pixels**.
 - Previews are capped at 1400 px for stills and 900 px / 14 megapixels for GIFs. Exports use the loaded working resolution.
 
+Pause a GIF or use the previous and next frame buttons to choose a still. PNG, JPG, WebP and Copy PNG use the paused frame, or frame 1 during playback. GIF downloads always include the entire animation.
+
 At quality 0 with no advanced overrides or text, still exports preserve the decoded source pixels (PNG; JPEG/WebP export encoding may be lossy). Static previews preserve source pixels within the 1400 px preview limit; larger images use a scaled preview. Animated GIFs still have to be re-composited and re-encoded, so GIF quantization is unavoidable on GIF export even when no damage is requested.
 
 ## How the damage works
@@ -129,6 +131,8 @@ There is no server-side component in this repository. Images are read from disk,
 ## Deployment
 
 [The site is live on GitHub Pages](https://rafelolv.github.io/lowquality/). Pushes to `main` build and deploy it automatically.
+
+To publish GitHub release notes, push an annotated version tag such as `v1.4.0` with `LowQuality v1.4.0` as its first line. The release workflow uses the remaining lines as the release description. Lightweight tags and annotations without that title skip publication.
 
 ## Tech stack
 

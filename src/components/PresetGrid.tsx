@@ -67,7 +67,7 @@ export function PresetGrid({ activePreset, onSelect }: PresetGridProps) {
         })}
       </div>
       <p className="preset-panel__hint">
-        A preset sets the character. The damage slider still sets the intensity.
+        Picking a preset resets the slider and advanced effects. Text stays in place.
       </p>
     </section>
   );

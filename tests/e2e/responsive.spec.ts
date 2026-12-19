@@ -33,6 +33,10 @@ for (const viewport of VIEWPORTS) {
       expect(initialSlider!.y + initialSlider!.height).toBeLessThan(
         initialDock!.y,
       );
+      await page.getByRole("button", { name: "Effects", exact: true }).click();
+      await expect(page.locator(".preset-panel")).toBeInViewport({ ratio: 1 });
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      await expect(page.locator("#how-bad")).toBeInViewport({ ratio: 1 });
       await setQuality(page, 75);
       await expect(page.getByTestId("result-canvas")).toBeVisible();
       await expect(page.getByTestId("download-disaster")).toBeVisible();
@@ -72,6 +76,7 @@ for (const viewport of VIEWPORTS) {
 
       await page.getByRole("button", { name: "Clear", exact: true }).click();
       await expect(page.locator(".export-bar__dock")).toHaveCount(0);
+      await expect(page.locator(".empty-upload")).toBeFocused();
       await expect(page.locator(".app")).not.toHaveClass(/app--editing/);
     });
   });

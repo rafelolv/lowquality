@@ -7,6 +7,7 @@ interface QualitySliderProps {
   onChange: (value: number) => void;
   disabled?: boolean;
   compact?: boolean;
+  hasEdits?: boolean;
 }
 
 type SliderStyle = CSSProperties & { "--range-progress": string };
@@ -16,9 +17,12 @@ export function QualitySlider({
   onChange,
   disabled = false,
   compact = false,
+  hasEdits = false,
 }: QualitySliderProps) {
   const style: SliderStyle = { "--range-progress": `${value}%` };
-  const descriptor = qualityDescriptor(value);
+  const intact = value === 0 && !hasEdits;
+  const descriptor =
+    value === 0 && hasEdits ? "Custom edits" : qualityDescriptor(value);
 
   return (
     <section
@@ -31,9 +35,9 @@ export function QualitySlider({
           Damage level
         </h2>
         <span
-          className={`quality-readout${value === 0 ? " quality-readout--clean" : ""}`}
+          className={`quality-readout${intact ? " quality-readout--clean" : ""}`}
         >
-          {value === 0 ? (
+          {intact ? (
             <>
               <ShieldCheck size={13} aria-hidden="true" />
               Intact
