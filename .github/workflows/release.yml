@@ -1,0 +1,26 @@
+name: Publish GitHub release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+jobs:
+  release:
+    if: github.event.created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish notes from an annotated release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          sha=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq 'select(.object.type == "tag") | .object.sha')
+          if [[ -z "$sha" ]]; then exit 0; fi
+          gh api "repos/$GH_REPO/git/tags/$sha" --jq '.message' > notes.txt
+          # Only tags explicitly marked for release should create a public release.
+          if [[ "$(head -n 1 notes.txt)" != "LowQuality $tag" ]]; then exit 0; fi
+          tail -n +2 notes.txt | gh release create "$tag" --verify-tag --title "LowQuality $tag" --notes-file -
